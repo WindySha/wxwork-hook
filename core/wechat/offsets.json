@@ -1,0 +1,68 @@
+{
+  "_comment": "目标 = WXWork.exe 5.0.13.8035 (SHA256 04bcfc37e1f6a2b4e8fefd266ad6eafe0944ce9f7fe9b1dda05396cafc9f9c8b, ImageBase 0x400000). 下面 functions 里的 rva 多为 0: WeCom 5.x 是服务/任务/protobuf 架构, 没有简单的同步 send_text, 必须在 Windows 上用 IDA/x64dbg 按 docs/WXWORK_5.0.13.8035.md 的锚点确认每个方法的精确入口/调用约定/参数后再填. research_candidates 是静态定位到的候选 RVA(未经动态验证, 勿直接当作已验证). IDA 地址 = 0x400000 + rva.",
+  "version": "5.0.13.8035",
+  "module": "WXWork.exe",
+
+  "functions": {
+    "get_login_status": { "rva": 0, "pattern": "" },
+    "get_self_info":    { "rva": 0, "pattern": "" },
+    "send_text":        { "rva": 0, "pattern": "" },
+    "send_at_text":     { "rva": 0, "pattern": "" },
+    "send_image":       { "rva": 0, "pattern": "" },
+    "send_file":        { "rva": 0, "pattern": "" },
+    "get_contacts":     { "rva": 0, "pattern": "" },
+    "get_rooms":        { "rva": 0, "pattern": "" },
+    "get_room_members": { "rva": 0, "pattern": "" },
+    "cdn_upload":       { "rva": 0, "pattern": "" },
+    "recv_msg_handler": { "rva": 0, "pattern": "" },
+    "get_msg_mgr":      { "rva": 0, "pattern": "" },
+    "get_contact_mgr":  { "rva": 0, "pattern": "" }
+  },
+
+  "research_candidates": {
+    "_note": "静态候选, 需动态验证. 完整清单见 docs/anchors_5.0.13.8035.json, 说明见 docs/WXWORK_5.0.13.8035.md.",
+    "PostSendMessageTask2::DoExecute":                   { "rva": "0x3080d20", "role": "发送消息任务核心" },
+    "QueryUserInfosTask::GetUserInfoFinished":           { "rva": "0x9df20c0", "role": "取用户信息完成回调" },
+    "GetRecentContactsHandler::AssignGetContactsResult": { "rva": "0x84712b0", "role": "最近联系人结果" },
+    "MessageServiceImpl_region":   { "rva_begin": "0x9b98170", "rva_end": "0x9baac60", "role": "消息服务方法簇(40)" },
+    "SendMessageManager_region":   { "rva_begin": "0x9b6e2c0", "rva_end": "0x9b718e0", "role": "发消息管理器(6)" },
+    "LoginServiceImpl_region":     { "rva_begin": "0x9a78640", "rva_end": "0x9a80ee0", "role": "登录服务(18)" },
+    "UserServiceImpl_region":      { "rva_begin": "0x9e17ed0", "rva_end": "0x9e619b0", "role": "用户服务(38)" },
+    "ConversationServiceImpl_region": { "rva_begin": "0x9732820", "rva_end": "0x978fdb0", "role": "会话服务(33)" },
+    "OutContactsServiceImpl_region": { "rva_begin": "0x3229510", "rva_end": "0x3232660", "role": "外部联系人(32)" },
+    "GroupP2PServiceImpl_region":  { "rva_begin": "0x99df660", "rva_end": "0x99e5c30", "role": "群服务(14)" }
+  },
+
+  "verified_static_entries": {
+    "_comment": "本轮(2026-12-06)在 macOS 上对同一 WXWork.exe(sha256 04bcfc37...)做只读字节级静态核实的结果。已确认下列 RVA 是真实函数入口: 前方有 CC 填充边界, 命中 MSVC /GS+SEH 序言(66 90 55 8B EC 6A FF 68 <handler> 64 A1 00 00 00 00 50 81 EC <frame> A1 80 44 CA 0D(=__security_cookie 0x0DCA4480) 33 C5 89 45 F0 ...), 并由序言 ecx 用法与相邻函数 ret N 推断调用约定。方法已自洽验证(日志串->push imm32 xref->CC边界回溯, 对 DoExecute 回溯结果==0x3080d20)。仍需在 Windows 上动态核实: 具体参数语义、protobuf/字符串结构体布局、消息对象字段偏移。步骤见 docs/RUNTIME_TEST_RUNBOOK.md。★运行时地址 = 模块实际基址 + rva(有 ASLR, 勿假设基址=0x400000)。",
+    "ilink_OnRecvMsg_handler": {
+      "rva": "0x77c100", "va_at_0x400000": "0xb7c100",
+      "entry_verified": true, "calling_convention": "__thiscall", "ret": "ret 8  (this + 2 个 4 字节栈参)",
+      "role": "ilink 收消息处理(单条/多条消息)", "use": "★收消息 Hook 首选点(消息对象字段偏移需动态补)",
+      "anchor_string": "ilink OnRecvMsg SingleMsg recordType: / ilink OnRecvMsg MultiMsg recordType:",
+      "hook_signature_hint": "wx_hooks.cpp 里应承接为 void __fastcall Detour(void* this_ecx, void* edx, void* a1, void* a2); 转调原函数须原样传 a1,a2 以匹配 ret 8(否则栈失衡崩溃)。先用 x64dbg 在 基址+0x77c100 下断确认命中再启用。"
+    },
+    "ConversationService__SendMessage": {
+      "rva": "0x2935120", "va_at_0x400000": "0x2d35120",
+      "entry_verified": true, "calling_convention": "__thiscall", "ret": "ret 0x10  (this + 16 字节栈参)",
+      "role": "高层发送入口", "use": "发送锚点(需动态还原 conversation 对象与参数构造)",
+      "anchor_string": "[Win] [ConversationService::SendMessage] conversation nullptr"
+    },
+    "PostSendMessageTask2__DoExecute": {
+      "rva": "0x3080d20", "va_at_0x400000": "0x3480d20",
+      "entry_verified": true, "calling_convention": "__thiscall", "ret": "(大函数, 尾部未静态定位)",
+      "role": "发送任务执行器(底层)", "use": "发送链路断点/观测",
+      "anchor_string": "[PostSendMessageTask2::DoExecute] retry init security sdk"
+    },
+    "QueryUserInfosTask__GetUserInfoFinished": {
+      "rva": "0x9df20c0", "va_at_0x400000": "0xa1f20c0",
+      "entry_verified": true, "calling_convention": "__thiscall", "ret": "(大函数)",
+      "role": "取用户信息完成回调", "use": "hook 观测用户信息结果"
+    },
+    "GetRecentContactsHandler__AssignGetContactsResult": {
+      "rva": "0x84712b0", "va_at_0x400000": "0x88712b0",
+      "entry_verified": true, "calling_convention": "__thiscall", "ret": "ret 4  (相邻函数尾 5E 5D C2 04 00 佐证: this + 1 栈参)",
+      "role": "最近联系人结果赋值", "use": "hook 观测联系人结果"
+    }
+  }
+}
